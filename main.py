@@ -7,7 +7,7 @@ import matplotlib.pyplot as plt
 # Алгоритм автоматично підбирає таку комбінацію проєктів, яка дає максимальний прибуток без перевищення допустимого бюджету та ризику.
 
 # =============================
-# ФІКСУЄМО ВИПАДКОВІСТЬ ДЛЯ ПОВТОРЮВАНОСТІ
+# ФІКСАЦІЯ ВИПАДКОВОСТІ
 # =============================
 random.seed(42)
 np.random.seed(42)
@@ -18,16 +18,15 @@ np.random.seed(42)
 
 N_PROJECTS = 200
 
-# випадково генеруємо проєкти
-costs = np.random.randint(50, 500, size=N_PROJECTS)      # вартість
-profits = np.random.randint(80, 700, size=N_PROJECTS)   # прибуток
-risks = np.random.randint(1, 20, size=N_PROJECTS)       # ризик
+costs = np.random.randint(50, 500, size=N_PROJECTS)
+profits = np.random.randint(80, 700, size=N_PROJECTS)
+risks = np.random.randint(1, 20, size=N_PROJECTS)
 
 MAX_BUDGET = int(0.35 * costs.sum())
 MAX_RISK = int(0.4 * risks.sum())
 
 # =============================
-# ПАРАМЕТРИ ГЕНЕТИЧНОГО АЛГОРИТМУ
+# ПАРАМЕТРИ ГА
 # =============================
 
 POP_SIZE = 120
@@ -38,36 +37,39 @@ MUTATION_RATE = 0.02
 ELITISM = 2
 
 # =============================
-# ДОПОМІЖНІ ФУНКЦІЇ
+# СЛУЖБОВІ ФУНКЦІЇ
+# =============================
+
+def color_text(val, limit):
+    if val > limit:
+        return f"\033[91m{val}\033[0m"
+    else:
+        return str(val)
+
+# =============================
+# ГЕНЕТИЧНІ ОПЕРАЦІЇ
 # =============================
 
 def random_individual():
-    """Випадкова хромосома"""
     return np.random.randint(0, 2, size=N_PROJECTS)
 
 def decode(ind):
-    """Розрахунок бюджету, прибутку та ризику"""
     total_profit = (ind * profits).sum()
     total_cost = (ind * costs).sum()
     total_risk = (ind * risks).sum()
     return total_profit, total_cost, total_risk
 
 def fitness(ind):
-    """Фітнес-функція (максимізація прибутку + штрафи)"""
     profit, cost, risk = decode(ind)
     penalty = 0
 
     if cost > MAX_BUDGET:
-        penalty += 8 * (cost - MAX_BUDGET)
+        penalty += 100 * (cost - MAX_BUDGET)
 
     if risk > MAX_RISK:
-        penalty += 500 * (risk - MAX_RISK)
+        penalty += 100 * (risk - MAX_RISK)
 
     return profit - penalty
-
-# =============================
-# СЕЛЕКЦІЯ
-# =============================
 
 def tournament_selection(pop, scores, k=TOURNAMENT_K):
     ids = random.sample(range(len(pop)), k)
@@ -76,10 +78,6 @@ def tournament_selection(pop, scores, k=TOURNAMENT_K):
         if scores[i] > scores[best]:
             best = i
     return pop[best].copy()
-
-# =============================
-# КРОСОВЕР
-# =============================
 
 def two_point_crossover(a, b):
     if random.random() > CROSSOVER_RATE:
@@ -93,10 +91,6 @@ def two_point_crossover(a, b):
 
     return child1, child2
 
-# =============================
-# МУТАЦІЯ
-# =============================
-
 def mutate(ind):
     for i in range(N_PROJECTS):
         if random.random() < MUTATION_RATE:
@@ -104,13 +98,14 @@ def mutate(ind):
     return ind
 
 # =============================
-# ГОЛОВНИЙ ГЕНЕТИЧНИЙ АЛГОРИТМ
+# ГЕНЕТИЧНИЙ АЛГОРИТМ
 # =============================
 
 population = [random_individual() for _ in range(POP_SIZE)]
 best_history = []
 best_overall = None
 best_score = -10**9
+progress_log = []
 
 for gen in range(GENERATIONS):
     scores = np.array([fitness(ind) for ind in population])
@@ -122,11 +117,14 @@ for gen in range(GENERATIONS):
 
     best_history.append(best_score)
 
-    # --- ЕЛІТИЗМ ---
+    # лог кожні 25 поколінь
+    if gen % 25 == 0 or gen == GENERATIONS - 1:
+        profit, cost, risk = decode(best_overall)
+        progress_log.append((gen, best_score, cost, risk))
+
     sorted_idx = np.argsort(-scores)
     new_population = [population[i].copy() for i in sorted_idx[:ELITISM]]
 
-    # --- СТВОРЕННЯ НОВОГО ПОКОЛІННЯ ---
     while len(new_population) < POP_SIZE:
         parent1 = tournament_selection(population, scores)
         parent2 = tournament_selection(population, scores)
@@ -144,7 +142,7 @@ for gen in range(GENERATIONS):
     population = new_population
 
 # =============================
-# РЕЗУЛЬТАТИ
+# ФІНАЛЬНІ РЕЗУЛЬТАТИ
 # =============================
 
 profit, cost, risk = decode(best_overall)
@@ -154,15 +152,27 @@ print(" ОПТИМАЛЬНИЙ РОЗПОДІЛ БЮДЖЕТУ")
 print("=" * 50)
 
 print(f"Сумарний прибуток: {profit}")
-print(f"Використаний бюджет: {cost} / {MAX_BUDGET}")
-print(f"Сумарний ризик: {risk} / {MAX_RISK}")
+print(f"Використаний бюджет: {color_text(cost, MAX_BUDGET)} / {MAX_BUDGET}")
+print(f"Сумарний ризик: {color_text(risk, MAX_RISK)} / {MAX_RISK}")
 
 selected_projects = np.where(best_overall == 1)[0]
 
 print("\nВибрані проєкти:")
 print("ID | Cost | Profit | Risk")
 for i in selected_projects:
-    print(f"{i:2d} | {costs[i]:4d} | {profits[i]:4d} | {risks[i]:4d}")
+    c = color_text(costs[i], MAX_BUDGET)
+    r = color_text(risks[i], MAX_RISK)
+    print(f"{i:3d} | {c:5} | {profits[i]:6d} | {r:5}")
+
+# =============================
+# ЛОГ ПО ПОКОЛІННЯХ
+# =============================
+
+print("\nПрогрес (кожні 25 поколінь):")
+for gen, score, c, r in progress_log:
+    c_txt = color_text(c, MAX_BUDGET)
+    r_txt = color_text(r, MAX_RISK)
+    print(f"Generation {gen:3d} | Best fitness: {score:10.2f} | Budget: {c_txt}/{MAX_BUDGET} | Risk: {r_txt}/{MAX_RISK}")
 
 # =============================
 # ГРАФІК ЗБІЖНОСТІ
@@ -176,3 +186,4 @@ plt.title("Збіжність генетичного алгоритму")
 plt.grid(alpha=0.3)
 plt.tight_layout()
 plt.show()
+
